@@ -7,9 +7,6 @@ on:
   # Возможность запустить вручную в любой момент из вкладки Actions
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
   ping-supabase:
     name: Ping Supabase Database
@@ -27,7 +24,6 @@ jobs:
           fi
 
           echo "Pinging Supabase database via REST API..."
-          # Делаем реальный SELECT запрос к таблице users (limit 1) с API-ключом, чтобы PostgreSQL выполнил запрос
           HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
             -H "apikey: ${SUPABASE_ANON_KEY}" \
             -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
@@ -35,7 +31,6 @@ jobs:
 
           echo "Response HTTP Status: ${HTTP_STATUS}"
 
-          # Любой статус, полученный от PostgREST (200, 206 или даже пустой ответ при RLS), означает что запрос дошел до БД
           if [ "$HTTP_STATUS" -eq 200 ] || [ "$HTTP_STATUS" -eq 206 ]; then
             echo "✅ Supabase is active and database query succeeded!"
           else
@@ -52,14 +47,3 @@ jobs:
               exit 1
             fi
           fi
-
-      - name: Checkout repository (for keepalive)
-        uses: actions/checkout@v4
-
-      - name: Prevent GitHub from disabling cron after 60 days
-        uses: gautamkrishnar/keepalive-workflow@v2
-        continue-on-error: true
-        with:
-          committer_username: "github-actions[bot]"
-          committer_email: "github-actions[bot]@users.noreply.github.com"
-
