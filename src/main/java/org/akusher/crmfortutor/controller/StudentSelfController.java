@@ -166,4 +166,10 @@ public class StudentSelfController {
     public ResponseEntity<org.akusher.crmfortutor.dto.response.TelegramLinkCodeResponse> generateTelegramLinkCode() {
         return ResponseEntity.ok(studentSelfService.generateTelegramLinkCode());
     }
+
+    @PostMapping("/telegram-link")
+    public ResponseEntity<StudentSelfResponse> linkTelegram(
+            @jakarta.validation.Valid @RequestBody org.akusher.crmfortutor.dto.request.TelegramWebAppAuthRequest request) {
+        return ResponseEntity.ok(studentSelfService.linkTelegram(request));
+    }
 }

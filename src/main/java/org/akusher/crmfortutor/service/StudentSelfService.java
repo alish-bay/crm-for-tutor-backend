@@ -39,8 +39,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import org.akusher.crmfortutor.config.TelegramProperties;
+import org.akusher.crmfortutor.dto.request.TelegramWebAppAuthRequest;
 import org.akusher.crmfortutor.dto.response.TelegramLinkCodeResponse;
+import org.akusher.crmfortutor.dto.telegram.TelegramWebAppData;
 import org.akusher.crmfortutor.repository.StudentProfileRepository;
+import org.akusher.crmfortutor.security.TelegramWebAppValidator;
+import org.springframework.util.StringUtils;
 
 import java.security.SecureRandom;
 import java.time.Instant;
@@ -72,6 +76,8 @@ public class StudentSelfService {
     private final TeachingMaterialRepository teachingMaterialRepository;
     private final MaterialMapper materialMapper;
     private final FileStorageService fileStorageService;
+    private final TelegramWebAppValidator telegramWebAppValidator;
+    private final TelegramService telegramService;
 
     @Transactional(readOnly = true)
     public StudentSelfResponse getProfile() {
@@ -297,6 +303,35 @@ public class StudentSelfService {
                 .expiresAt(expiresAt)
                 .botUsername(telegramProperties != null ? telegramProperties.getBotUsername() : null)
                 .build();
+    }
+
+    @Transactional
+    public StudentSelfResponse linkTelegram(TelegramWebAppAuthRequest request) {
+        StudentProfile student = currentStudentProvider.getCurrentStudentProfile();
+
+        if (request == null || !StringUtils.hasText(request.getInitData())) {
+            throw new BadRequestException("Параметр initData обязателен для привязки через Telegram Mini App");
+        }
+
+        TelegramWebAppData webAppData = telegramWebAppValidator.validate(request.getInitData());
+        if (webAppData.getUser() == null || webAppData.getUser().getId() == null) {
+            throw new BadRequestException("Не удалось получить данные пользователя из Telegram WebApp");
+        }
+
+        Long telegramId = webAppData.getUser().getId();
+        student.setTelegramChatId(telegramId);
+        if (StringUtils.hasText(webAppData.getUser().getUsername())) {
+            student.setTelegram(webAppData.getUser().getUsername());
+        }
+        student.setTelegramLinkCode(null);
+        student.setTelegramLinkCodeExpiresAt(null);
+        studentProfileRepository.save(student);
+
+        if (telegramService != null) {
+            telegramService.sendMessage(telegramId, "Здравствуйте, " + student.getFirstName() + "! Ваш Telegram-аккаунт успешно привязан к личному кабинету в Studly CRM. Теперь вы будете получать уведомления и напоминания об уроках.");
+        }
+
+        return studentMapper.toSelfResponse(student);
     }
 
     private String generateUniqueTelegramLinkCode() {

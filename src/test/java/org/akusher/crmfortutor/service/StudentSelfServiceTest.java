@@ -79,6 +79,10 @@ class StudentSelfServiceTest {
     private org.akusher.crmfortutor.repository.StudentProfileRepository studentProfileRepository;
     @Mock
     private org.akusher.crmfortutor.config.TelegramProperties telegramProperties;
+    @Mock
+    private org.akusher.crmfortutor.security.TelegramWebAppValidator telegramWebAppValidator;
+    @Mock
+    private TelegramService telegramService;
 
     @InjectMocks
     private StudentSelfService studentSelfService;
@@ -443,5 +447,55 @@ class StudentSelfServiceTest {
         assertThatThrownBy(() -> studentSelfService.cancelLesson(100L, request))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("не принадлежит вам");
+    }
+
+    @Test
+    @DisplayName("linkTelegram - successfully links telegramId and saves student")
+    void linkTelegram_Success() {
+        when(currentStudentProvider.getCurrentStudentProfile()).thenReturn(student);
+
+        org.akusher.crmfortutor.dto.telegram.TelegramWebAppUser tgUser =
+                org.akusher.crmfortutor.dto.telegram.TelegramWebAppUser.builder()
+                        .id(777L)
+                        .username("student_tg")
+                        .firstName("Student")
+                        .build();
+
+        org.akusher.crmfortutor.dto.telegram.TelegramWebAppData webAppData =
+                org.akusher.crmfortutor.dto.telegram.TelegramWebAppData.builder()
+                        .user(tgUser)
+                        .build();
+
+        when(telegramWebAppValidator.validate("valid_init_data")).thenReturn(webAppData);
+        when(studentProfileRepository.save(any(StudentProfile.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        StudentSelfResponse expectedResponse = StudentSelfResponse.builder()
+                .id(student.getId())
+                .telegramLinked(true)
+                .build();
+        when(studentMapper.toSelfResponse(any(StudentProfile.class))).thenReturn(expectedResponse);
+
+        org.akusher.crmfortutor.dto.request.TelegramWebAppAuthRequest req =
+                new org.akusher.crmfortutor.dto.request.TelegramWebAppAuthRequest("valid_init_data", null);
+
+        StudentSelfResponse result = studentSelfService.linkTelegram(req);
+
+        assertThat(result).isNotNull();
+        assertThat(result.getTelegramLinked()).isTrue();
+        assertThat(student.getTelegramChatId()).isEqualTo(777L);
+        assertThat(student.getTelegram()).isEqualTo("student_tg");
+        verify(telegramService).sendMessage(eq(777L), any());
+    }
+
+    @Test
+    @DisplayName("linkTelegram - throws BadRequestException when initData is empty")
+    void linkTelegram_EmptyInitData_ThrowsBadRequest() {
+        when(currentStudentProvider.getCurrentStudentProfile()).thenReturn(student);
+
+        org.akusher.crmfortutor.dto.request.TelegramWebAppAuthRequest req =
+                new org.akusher.crmfortutor.dto.request.TelegramWebAppAuthRequest("", null);
+
+        assertThatThrownBy(() -> studentSelfService.linkTelegram(req))
+                .isInstanceOf(BadRequestException.class);
     }
 }
