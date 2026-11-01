@@ -1,0 +1,65 @@
+name: Supabase Keep-Alive
+
+on:
+  schedule:
+    # Запуск каждый день в 05:00 UTC (08:00 по МСК)
+    - cron: '0 5 * * *'
+  # Возможность запустить вручную в любой момент из вкладки Actions
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ping-supabase:
+    name: Ping Supabase Database
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send keep-alive query to Supabase PostgREST API
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::Secrets SUPABASE_URL and/or SUPABASE_ANON_KEY are missing!"
+            echo "Please configure SUPABASE_URL and SUPABASE_ANON_KEY in Settings -> Secrets and variables -> Actions"
+            exit 1
+          fi
+
+          echo "Pinging Supabase database via REST API..."
+          # Делаем реальный SELECT запрос к таблице users (limit 1) с API-ключом, чтобы PostgreSQL выполнил запрос
+          HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "apikey: ${SUPABASE_ANON_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
+            "${SUPABASE_URL}/rest/v1/users?select=id&limit=1")
+
+          echo "Response HTTP Status: ${HTTP_STATUS}"
+
+          # Любой статус, полученный от PostgREST (200, 206 или даже пустой ответ при RLS), означает что запрос дошел до БД
+          if [ "$HTTP_STATUS" -eq 200 ] || [ "$HTTP_STATUS" -eq 206 ]; then
+            echo "✅ Supabase is active and database query succeeded!"
+          else
+            echo "⚠️ Table query returned $HTTP_STATUS. Trying root schema query..."
+            FALLBACK_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+              -H "apikey: ${SUPABASE_ANON_KEY}" \
+              -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
+              "${SUPABASE_URL}/rest/v1/")
+            echo "Fallback HTTP Status: ${FALLBACK_STATUS}"
+            if [ "$FALLBACK_STATUS" -eq 200 ]; then
+              echo "✅ Supabase schema query succeeded!"
+            else
+              echo "::error::Ping failed with status $HTTP_STATUS (fallback: $FALLBACK_STATUS)"
+              exit 1
+            fi
+          fi
+
+      - name: Checkout repository (for keepalive)
+        uses: actions/checkout@v4
+
+      - name: Prevent GitHub from disabling cron after 60 days
+        uses: gautamkrishnar/keepalive-workflow@v2
+        continue-on-error: true
+        with:
+          committer_username: "github-actions[bot]"
+          committer_email: "github-actions[bot]@users.noreply.github.com"
+
