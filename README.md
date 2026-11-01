@@ -484,14 +484,14 @@ DB_URL=jdbc:postgresql://localhost:5432/crm_for_tutor
 DB_USERNAME=postgres
 DB_PASSWORD=your_password
 SERVER_PORT=8081
-JWT_SECRET=404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
+JWT_SECRET=your_jwt_secret_min_256_bit_hex_string
 JWT_ACCESS_EXPIRATION=900000
 JWT_REFRESH_EXPIRATION=604800000
 STORAGE_UPLOAD_DIR=./uploads
 STORAGE_MAX_FILE_SIZE=10MB
 TELEGRAM_BOT_TOKEN=123456789:ABCDefGhIJKlmNoPQRsTUVwxyZ
 TELEGRAM_BOT_USERNAME=MyTutorBot
-TELEGRAM_WEBHOOK_SECRET=b551fc74a0cf73210cffe4bfe8b69a5d0fe6ae8c94353de91b75c73027262eb6
+TELEGRAM_WEBHOOK_SECRET=your_telegram_webhook_secret_token
 ```
 
 ### 2. Запуск базы данных в Docker (опционально)
@@ -557,10 +557,10 @@ docker run --name crm-postgres -e POSTGRES_DB=crm_for_tutor -e POSTGRES_USER=pos
 | Переменная | Описание | Пример значения |
 | :--- | :--- | :--- |
 | `SPRING_PROFILES_ACTIVE` | Активный профиль Spring | `prod` |
-| `DB_URL` | JDBC URL к базе данных | `jdbc:postgresql://aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=require` |
-| `DB_USERNAME` | Пользователь PostgreSQL | `postgres.[project-ref]` (или `postgres` локально) |
-| `DB_PASSWORD` | Пароль к PostgreSQL | `strong_db_password` |
-| `JWT_SECRET` | 256-битный секрет подписи JWT | `404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970` |
+| `DB_URL` | JDBC URL к базе данных | `jdbc:postgresql://<pooler-host>:5432/postgres?sslmode=require` |
+| `DB_USERNAME` | Пользователь PostgreSQL | `postgres.<project-ref>` (или `postgres` локально) |
+| `DB_PASSWORD` | Пароль к PostgreSQL | `your_database_password` |
+| `JWT_SECRET` | 256-битный секрет подписи JWT | `your_jwt_secret_min_256_bit_hex_string` |
 | `JWT_ACCESS_EXPIRATION` | Срок жизни access-токена (мс) | `900000` (15 минут) |
 | `JWT_REFRESH_EXPIRATION` | Срок жизни refresh-токена (мс) | `604800000` (7 дней) |
 | `STORAGE_UPLOAD_DIR` | Путь к директории хранения файлов | `/app/uploads` |
@@ -569,7 +569,7 @@ docker run --name crm-postgres -e POSTGRES_DB=crm_for_tutor -e POSTGRES_USER=pos
 | `TELEGRAM_BOT_TOKEN` | Токен бота от `@BotFather` | `123456789:ABCDefGhIJKlmNoPQRsTUVwxyZ` |
 | `TELEGRAM_BOT_USERNAME` | Имя пользователя бота | `MyTutorCrmBot` |
 | `TELEGRAM_API_URL` | Базовый URL Bot API | `https://api.telegram.org` |
-| `TELEGRAM_WEBHOOK_SECRET` | Секретный токен для проверки заголовка `X-Telegram-Bot-Api-Secret-Token` | `b551fc74a0cf73210cffe4bfe8b69a5d0fe6ae8c94353de91b75c73027262eb6` |
+| `TELEGRAM_WEBHOOK_SECRET` | Секретный токен для проверки заголовка `X-Telegram-Bot-Api-Secret-Token` | `your_telegram_webhook_secret_token` |
 | `REMINDERS_INTERVAL_MINUTES` | Интервал выборки напоминаний | `30` |
 | `REMINDERS_CRON` | Расписание джобы напоминаний | `0 */30 * * * *` |
 
@@ -578,7 +578,7 @@ docker run --name crm-postgres -e POSTGRES_DB=crm_for_tutor -e POSTGRES_USER=pos
    - **Рекомендуемый бесплатный провайдер**: **[Supabase](https://supabase.com/)**. В отличие от serverless-баз с лимитом процессорных часов (например, Neon, чьи бесплатные 100 CU-часов пул соединений Spring Boot `HikariCP` исчерпывает за 4 дня из-за постоянных keep-alive запросов), Supabase не ограничивает время работы соединений (предоставляя до 500 МБ хранилища).
    - **Подключение через Session Pooler (IPv4)**: Бесплатные контейнеры на Render работают в сети IPv4, поэтому подключаться к Supabase следует через **Session Pooler** (порт `5432` или `6543`, хост `*.pooler.supabase.com`), а не через Direct connection (IPv6):
      ```properties
-     DB_URL=jdbc:postgresql://aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=require
+     DB_URL=jdbc:postgresql://aws-0-[region].pooler.supabase.com:5432/postgres?sslmode=require
      DB_USERNAME=postgres.[project-ref]
      DB_PASSWORD=your_supabase_password
      ```
