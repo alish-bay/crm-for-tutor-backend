@@ -23,6 +23,7 @@ public interface LessonMapper {
     List<LessonResponse> toResponseList(List<Lesson> entities);
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "rowVersion", ignore = true)
     @Mapping(target = "tutor", ignore = true)
     @Mapping(target = "student", ignore = true)
     @Mapping(target = "status", ignore = true)

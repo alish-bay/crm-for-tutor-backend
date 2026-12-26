@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="018-1-signup-intent" author="studly">
+        <addColumn tableName="users">
+            <column name="signup_plan" type="VARCHAR(24)"/>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="users" columnName="signup_plan"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="018-2-concurrent-edits" author="studly">
+        <addColumn tableName="student_profiles">
+            <column name="row_version" type="BIGINT" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <addColumn tableName="lessons">
+            <column name="row_version" type="BIGINT" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <addColumn tableName="payments">
+            <column name="row_version" type="BIGINT" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="payments" columnName="row_version"/>
+            <dropColumn tableName="lessons" columnName="row_version"/>
+            <dropColumn tableName="student_profiles" columnName="row_version"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

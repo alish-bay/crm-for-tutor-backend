@@ -48,6 +48,7 @@ import org.springframework.util.StringUtils;
 
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Collections;
@@ -61,6 +62,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class StudentSelfService {
 
+    private final Clock lessonClock;
     private final CurrentStudentProvider currentStudentProvider;
     private final StudentProfileRepository studentProfileRepository;
     private final TelegramProperties telegramProperties;
@@ -232,11 +234,12 @@ public class StudentSelfService {
             throw new BadRequestException("Можно отменить только запланированный урок (текущий статус: " + lesson.getStatus() + ")");
         }
 
-        if (lesson.getStartTime().isBefore(LocalDateTime.now())) {
+        LocalDateTime now = LocalDateTime.now(lessonClock);
+        if (lesson.getStartTime().isBefore(now)) {
             throw new BadRequestException("Нельзя отменить урок, который уже начался или прошел");
         }
 
-        if (lesson.getStartTime().isBefore(LocalDateTime.now().plusHours(12))) {
+        if (lesson.getStartTime().isBefore(now.plusHours(12))) {
             throw new BadRequestException("До занятия осталось менее 12 часов. Поздняя отмена невозможна через систему, свяжитесь с преподавателем напрямую.");
         }
 

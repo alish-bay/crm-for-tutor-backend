@@ -2,235 +2,89 @@ package org.akusher.crmfortutor.service;
 
 import org.akusher.crmfortutor.entity.Lesson;
 import org.akusher.crmfortutor.entity.StudentProfile;
-import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class NotificationServiceTest {
+    private final Clock clock = Clock.fixed(Instant.parse("2026-09-20T05:00:00Z"), ZoneId.of("Asia/Almaty"));
+    private final LocalDateTime start = LocalDateTime.of(2026, 9, 21, 10, 0);
+    @Mock private TelegramService telegram;
 
-    @Mock
-    private TelegramService telegramService;
-
-    @InjectMocks
-    private NotificationService notificationService;
-
-    @Test
-    @DisplayName("sendLessonReminder - formats message with topic and sends via Telegram")
-    void sendLessonReminder_WithTopic_Success() {
-        StudentProfile student = StudentProfile.builder()
-                .id(1L)
-                .firstName("Иван")
-                .telegramChatId(11223344L)
-                .build();
-
-        LocalDateTime startTime = LocalDateTime.of(2026, 9, 21, 14, 30);
-        Lesson lesson = Lesson.builder()
-                .id(10L)
-                .student(student)
-                .startTime(startTime)
-                .topic("Математический анализ")
-                .build();
-
-        when(telegramService.sendMessage(anyLong(), anyString())).thenReturn(true);
-
-        boolean result = notificationService.sendLessonReminder(lesson);
-
-        ArgumentCaptor<Long> chatIdCaptor = ArgumentCaptor.forClass(Long.class);
-        ArgumentCaptor<String> messageCaptor = ArgumentCaptor.forClass(String.class);
-
-        verify(telegramService).sendMessage(chatIdCaptor.capture(), messageCaptor.capture());
-
-        assertThat(result).isTrue();
-        assertThat(chatIdCaptor.getValue()).isEqualTo(11223344L);
-        assertThat(messageCaptor.getValue()).isEqualTo("Завтра в 14:30 у тебя урок по теме Математический анализ");
+    private NotificationService service() {
+        return new NotificationService(telegram, clock);
     }
 
     @Test
-    @DisplayName("sendLessonReminder - formats message without topic")
-    void sendLessonReminder_WithoutTopic_Success() {
-        StudentProfile student = StudentProfile.builder()
-                .id(2L)
-                .telegramChatId(55667788L)
-                .build();
+    void reminderIncludesDateAndOnlyNonEmptyDetails() {
+        Lesson lesson = Lesson.builder().student(StudentProfile.builder().telegramChatId(19L).build())
+                .startTime(start).topic("  Алгебра ").meetingUrl(" https://meet.example/abc ").build();
+        when(telegram.sendMessage(eq(19L), anyString())).thenReturn(true);
 
-        LocalDateTime startTime = LocalDateTime.of(2026, 9, 21, 18, 0);
-        Lesson lesson = Lesson.builder()
-                .id(11L)
-                .student(student)
-                .startTime(startTime)
-                .topic(null)
-                .build();
-
-        when(telegramService.sendMessage(anyLong(), anyString())).thenReturn(true);
-
-        boolean result = notificationService.sendLessonReminder(lesson);
-
-        assertThat(result).isTrue();
-        verify(telegramService).sendMessage(55667788L, "Завтра в 18:00 у тебя урок");
+        assertThat(service().sendLessonReminder(lesson)).isTrue();
+        verify(telegram).sendMessage(19L, "Напоминание об уроке 21.09.2026 10:00\nТема: Алгебра\nСсылка на звонок: https://meet.example/abc");
     }
 
     @Test
-    @DisplayName("sendLessonReminder - includes meetingUrl if present")
-    void sendLessonReminder_WithMeetingUrl() {
-        StudentProfile student = StudentProfile.builder()
-                .id(3L)
-                .telegramChatId(998877L)
-                .build();
-
-        LocalDateTime startTime = LocalDateTime.of(2026, 9, 21, 10, 15);
-        Lesson lesson = Lesson.builder()
-                .id(12L)
-                .student(student)
-                .startTime(startTime)
-                .topic("Физика")
-                .meetingUrl("https://meet.google.com/abc-def-ghi")
-                .build();
-
-        when(telegramService.sendMessage(anyLong(), anyString())).thenReturn(true);
-
-        boolean result = notificationService.sendLessonReminder(lesson);
-
-        ArgumentCaptor<String> messageCaptor = ArgumentCaptor.forClass(String.class);
-        verify(telegramService).sendMessage(anyLong(), messageCaptor.capture());
-
-        assertThat(result).isTrue();
-        assertThat(messageCaptor.getValue())
-                .contains("Завтра в 10:15 у тебя урок по теме Физика")
-                .contains("Ссылка на звонок: https://meet.google.com/abc-def-ghi");
+    void reminderPassesBackTelegramFailure() {
+        Lesson lesson = Lesson.builder().student(StudentProfile.builder().telegramChatId(19L).build())
+                .startTime(start).topic(" ").build();
+        when(telegram.sendMessage(eq(19L), anyString())).thenReturn(false);
+        assertThat(service().sendLessonReminder(lesson)).isFalse();
+        verify(telegram).sendMessage(19L, "Напоминание об уроке 21.09.2026 10:00");
     }
 
     @Test
-    @DisplayName("sendLessonReminder - student without telegramChatId skips sending gracefully and returns false")
-    void sendLessonReminder_NoTelegramChatId_Skips() {
-        StudentProfile student = StudentProfile.builder()
-                .id(4L)
-                .telegramChatId(null)
-                .build();
-
-        Lesson lesson = Lesson.builder()
-                .id(13L)
-                .student(student)
-                .startTime(LocalDateTime.of(2026, 9, 21, 12, 0))
-                .topic("Химия")
-                .build();
-
-        boolean result = notificationService.sendLessonReminder(lesson);
-
-        assertThat(result).isFalse();
-        verify(telegramService, never()).sendMessage(anyLong(), anyString());
+    void missingRecipientOrTimeSkipsDelivery() {
+        assertThat(service().sendLessonReminder(null)).isFalse();
+        assertThat(service().sendLessonReminder(Lesson.builder().startTime(start).build())).isFalse();
+        assertThat(service().sendLessonReminder(Lesson.builder()
+                .student(StudentProfile.builder().build()).startTime(start).build())).isFalse();
+        assertThat(service().sendLessonReminder(Lesson.builder()
+                .student(StudentProfile.builder().telegramChatId(19L).build()).build())).isFalse();
+        verifyNoInteractions(telegram);
     }
 
     @Test
-    @DisplayName("sendLessonReminder - returns false when telegramService.sendMessage fails")
-    void sendLessonReminder_TelegramFails_ReturnsFalse() {
-        StudentProfile student = StudentProfile.builder()
-                .id(5L)
-                .telegramChatId(111222333L)
-                .build();
-
-        Lesson lesson = Lesson.builder()
-                .id(14L)
-                .student(student)
-                .startTime(LocalDateTime.of(2026, 9, 21, 16, 0))
-                .topic("Биология")
-                .build();
-
-        when(telegramService.sendMessage(anyLong(), anyString())).thenReturn(false);
-
-        boolean result = notificationService.sendLessonReminder(lesson);
-
-        assertThat(result).isFalse();
-        verify(telegramService).sendMessage(111222333L, "Завтра в 16:00 у тебя урок по теме Биология");
+    void creationNoticeWhenScheduled() {
+        when(telegram.sendMessage(eq(19L), anyString())).thenReturn(true);
+        service().sendLessonNotice(new LessonNotice(1L, 19L, null, start, "Тест", null));
+        verify(telegram).sendMessage(19L, "📅 Назначен урок на 21.09.2026 10:00\nТема: Тест");
     }
 
     @Test
-    @DisplayName("sendLessonReminder - null lesson or student handled safely and returns false")
-    void sendLessonReminder_NullArgs() {
-        assertThat(notificationService.sendLessonReminder(null)).isFalse();
-        verify(telegramService, never()).sendMessage(any(), any());
-
-        Lesson lessonWithoutStudent = Lesson.builder().id(99L).build();
-        assertThat(notificationService.sendLessonReminder(lessonWithoutStudent)).isFalse();
-        verify(telegramService, never()).sendMessage(any(), any());
+    void evenAShortNoticeMoveIncludesBothTimes() {
+        when(telegram.sendMessage(eq(19L), anyString())).thenReturn(true);
+        service().sendLessonNotice(new LessonNotice(1L, 19L, start, start.minusHours(23), null, null));
+        verify(telegram).sendMessage(19L, "📅 Урок перенесён с 21.09.2026 10:00 на 20.09.2026 11:00");
     }
 
     @Test
-    @DisplayName("sendLessonCreateNotification - formats message with topic and sends via Telegram")
-    void sendLessonCreateNotification_Success() {
-        StudentProfile student = StudentProfile.builder()
-                .id(1L)
-                .firstName("Иван")
-                .telegramChatId(11223344L)
-                .build();
-
-        LocalDateTime startTime = LocalDateTime.of(2026, 10, 7, 15, 37);
-        Lesson lesson = Lesson.builder()
-                .id(10L)
-                .student(student)
-                .startTime(startTime)
-                .topic("Математический анализ")
-                .meetingUrl("https://meet.google.com/xyz")
-                .build();
-
-        when(telegramService.sendMessage(anyLong(), anyString())).thenReturn(true);
-
-        boolean result = notificationService.sendLessonCreateNotification(lesson);
-
-        ArgumentCaptor<Long> chatIdCaptor = ArgumentCaptor.forClass(Long.class);
-        ArgumentCaptor<String> messageCaptor = ArgumentCaptor.forClass(String.class);
-
-        verify(telegramService).sendMessage(chatIdCaptor.capture(), messageCaptor.capture());
-
-        assertThat(result).isTrue();
-        assertThat(chatIdCaptor.getValue()).isEqualTo(11223344L);
-        assertThat(messageCaptor.getValue())
-                .contains("07.10")
-                .contains("15:37")
-                .contains("Математический анализ")
-                .contains("https://meet.google.com/xyz");
+    void pastOrStartedLessonsDoNotTriggerNotifications() {
+        service().sendLessonNotice(new LessonNotice(1L, 19L, null, start.minusDays(1), null, null));
+        service().sendLessonNotice(new LessonNotice(1L, 19L, start, start.minusDays(2), null, null));
+        verifyNoInteractions(telegram);
     }
 
     @Test
-    @DisplayName("sendLessonCreateNotification - student without telegramChatId skips sending")
-    void sendLessonCreateNotification_NoTelegramChatId_Skips() {
-        StudentProfile student = StudentProfile.builder()
-                .id(2L)
-                .telegramChatId(null)
-                .build();
-
-        Lesson lesson = Lesson.builder()
-                .id(11L)
-                .student(student)
-                .startTime(LocalDateTime.of(2026, 10, 7, 15, 37))
-                .build();
-
-        boolean result = notificationService.sendLessonCreateNotification(lesson);
-
-        assertThat(result).isFalse();
-        verify(telegramService, never()).sendMessage(anyLong(), anyString());
-    }
-
-    @Test
-    @DisplayName("sendLessonCreateNotification - null lesson or student handled safely")
-    void sendLessonCreateNotification_NullArgs() {
-        assertThat(notificationService.sendLessonCreateNotification(null)).isFalse();
-        Lesson lessonWithoutStudent = Lesson.builder().id(99L).build();
-        assertThat(notificationService.sendLessonCreateNotification(lessonWithoutStudent)).isFalse();
-        verify(telegramService, never()).sendMessage(any(), any());
+    void telegramExceptionCannotUndoCommittedLesson() {
+        when(telegram.sendMessage(eq(19L), anyString())).thenThrow(new RuntimeException("timeout"));
+        assertThatCode(() -> service().sendLessonNotice(new LessonNotice(1L, 19L, null, start, null, null)))
+                .doesNotThrowAnyException();
     }
 }

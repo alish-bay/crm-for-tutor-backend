@@ -234,6 +234,15 @@ class TelegramServiceTest {
     }
 
     @Test
+    void neverBindsAGroupChatToAStudent() {
+        TelegramUpdate update = TelegramUpdate.builder().message(TelegramMessage.builder()
+                .chat(TelegramChat.builder().id(-123L).type("group").build())
+                .text("/start 123456").build()).build();
+        assertThat(telegramService.processUpdate(update)).isFalse();
+        org.mockito.Mockito.verifyNoInteractions(studentProfileRepository);
+    }
+
+    @Test
     @DisplayName("sendMessage - null chatId returns false")
     void sendMessage_NullChatId_ReturnsFalse() {
         boolean result = telegramService.sendMessage(null, "Test message");

@@ -12,8 +12,6 @@ import org.akusher.crmfortutor.entity.User;
 import org.akusher.crmfortutor.exception.BadRequestException;
 import org.akusher.crmfortutor.exception.ResourceNotFoundException;
 import org.akusher.crmfortutor.mapper.StudentMapper;
-import org.akusher.crmfortutor.repository.LessonRepository;
-import org.akusher.crmfortutor.repository.PaymentRepository;
 import org.akusher.crmfortutor.repository.StudentProfileRepository;
 import org.akusher.crmfortutor.repository.UserRepository;
 import org.akusher.crmfortutor.security.CurrentUserProvider;
@@ -25,6 +23,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -42,10 +41,6 @@ class StudentServiceTest {
     private StudentProfileRepository studentProfileRepository;
     @Mock
     private UserRepository userRepository;
-    @Mock
-    private PaymentRepository paymentRepository;
-    @Mock
-    private LessonRepository lessonRepository;
     @Mock
     private CurrentUserProvider currentUserProvider;
     @Mock
@@ -222,155 +217,54 @@ class StudentServiceTest {
     }
 
     @Test
-    @DisplayName("updateStudent - recalculates lessonBalance when hourlyRate changes")
-    void updateStudent_RecalculatesBalanceOnRateChange() {
-        // Student had 10 lessons at 1000 rate (10,000 value)
-        student.setHourlyRate(new java.math.BigDecimal("1000"));
-        student.setLessonBalance(10);
+    void changingRatePreservesPurchasedLessons() {
+        checkStudentUpdate(new BigDecimal("4000"), 2, new BigDecimal("5000"), null, 2);
+    }
 
-        StudentUpdateRequest request = StudentUpdateRequest.builder()
-                .firstName("Dmitry")
-                .hourlyRate(new java.math.BigDecimal("5000"))
-                .build();
+    @Test
+    void settingFirstRatePreservesBalanceEvenWhenCurrentCountIsProvided() {
+        checkStudentUpdate(null, 8, new BigDecimal("5000"), 8, 8);
+    }
 
+    @Test
+    void rateChangeDoesNotEraseDebt() {
+        checkStudentUpdate(new BigDecimal("4000"), -3, new BigDecimal("8000"), null, -3);
+    }
+
+    @Test
+    void explicitCorrectionIsAllowedWithoutChangingRate() {
+        checkStudentUpdate(new BigDecimal("4000.00"), 2, new BigDecimal("4000"), 0, 0);
+    }
+
+    @Test
+    void rejectsLegacyRecalculationSubmittedWithNewRate() {
+        student.setHourlyRate(new BigDecimal("4000"));
+        student.setLessonBalance(2);
         when(currentUserProvider.getCurrentTutorId()).thenReturn(tutorId);
         when(studentProfileRepository.findByIdAndTutorId(10L, tutorId)).thenReturn(Optional.of(student));
-        when(studentProfileRepository.save(any(StudentProfile.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        StudentResponse response = StudentResponse.builder().id(10L).build();
-        when(studentMapper.toResponse(student)).thenReturn(response);
-
-        studentService.updateStudent(10L, request);
-
-        // 10 * 1000 = 10000; 10000 / 5000 = 2 lessons
+        StudentUpdateRequest request = StudentUpdateRequest.builder()
+                .firstName("Dmitry").hourlyRate(new BigDecimal("5000")).lessonBalance(0).build();
+        assertThatThrownBy(() -> studentService.updateStudent(10L, request))
+                .isInstanceOf(BadRequestException.class);
         assertThat(student.getLessonBalance()).isEqualTo(2);
-        verify(studentProfileRepository).save(student);
+        verify(studentProfileRepository, never()).save(any());
     }
 
-    @Test
-    @DisplayName("updateStudent - uses explicit lessonBalance when provided in request and rate does not change")
-    void updateStudent_UsesExplicitLessonBalance() {
-        student.setHourlyRate(new java.math.BigDecimal("1000"));
-        student.setLessonBalance(10);
-
+    private void checkStudentUpdate(BigDecimal oldRate, int initial, BigDecimal rate,
+                                    Integer manualBalance, int expected) {
+        student.setHourlyRate(oldRate);
+        student.setLessonBalance(initial);
         StudentUpdateRequest request = StudentUpdateRequest.builder()
-                .firstName("Dmitry")
-                .hourlyRate(new java.math.BigDecimal("1000"))
-                .lessonBalance(5)
-                .build();
-
+                .firstName("Dmitry").hourlyRate(rate).lessonBalance(manualBalance).build();
         when(currentUserProvider.getCurrentTutorId()).thenReturn(tutorId);
         when(studentProfileRepository.findByIdAndTutorId(10L, tutorId)).thenReturn(Optional.of(student));
-        when(studentProfileRepository.save(any(StudentProfile.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        StudentResponse response = StudentResponse.builder().id(10L).build();
-        when(studentMapper.toResponse(student)).thenReturn(response);
+        when(studentProfileRepository.save(student)).thenReturn(student);
 
         studentService.updateStudent(10L, request);
 
-        assertThat(student.getLessonBalance()).isEqualTo(5);
-        verify(studentProfileRepository).save(student);
-    }
-
-    @Test
-    @DisplayName("updateStudent - recalculates lessonBalance on rate change even if request contains old lessonBalance")
-    void updateStudent_RecalculatesBalanceOnRateChange_EvenIfRequestContainsOldBalance() {
-        // Student had 10 lessons at 1000 rate (10,000 value), e.g. frontend sends current 10 lessons in form
-        student.setHourlyRate(new java.math.BigDecimal("1000"));
-        student.setLessonBalance(10);
-
-        StudentUpdateRequest request = StudentUpdateRequest.builder()
-                .firstName("Dmitry")
-                .hourlyRate(new java.math.BigDecimal("5000"))
-                .lessonBalance(10)
-                .build();
-
-        when(currentUserProvider.getCurrentTutorId()).thenReturn(tutorId);
-        when(studentProfileRepository.findByIdAndTutorId(10L, tutorId)).thenReturn(Optional.of(student));
-        when(studentProfileRepository.save(any(StudentProfile.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        StudentResponse response = StudentResponse.builder().id(10L).build();
-        when(studentMapper.toResponse(student)).thenReturn(response);
-
-        studentService.updateStudent(10L, request);
-
-        // 10 * 1000 = 10000; 10000 / 5000 = 2 lessons
-        assertThat(student.getLessonBalance()).isEqualTo(2);
-        verify(studentProfileRepository).save(student);
-    }
-
-    @Test
-    @DisplayName("updateStudent - derives rate from payments and recalculates when old hourlyRate was null")
-    void updateStudent_DerivesRateFromPaymentsAndRecalculates() {
-        student.setHourlyRate(null);
-        student.setLessonBalance(10);
-
-        org.akusher.crmfortutor.entity.Payment payment = org.akusher.crmfortutor.entity.Payment.builder()
-                .amount(new java.math.BigDecimal("10000"))
-                .lessonsCount(10)
-                .build();
-        when(paymentRepository.findByStudentId(10L)).thenReturn(java.util.List.of(payment));
-
-        StudentUpdateRequest request = StudentUpdateRequest.builder()
-                .firstName("Dmitry")
-                .hourlyRate(new java.math.BigDecimal("5000"))
-                .lessonBalance(10)
-                .build();
-
-        when(currentUserProvider.getCurrentTutorId()).thenReturn(tutorId);
-        when(studentProfileRepository.findByIdAndTutorId(10L, tutorId)).thenReturn(Optional.of(student));
-        when(studentProfileRepository.save(any(StudentProfile.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        StudentResponse response = StudentResponse.builder().id(10L).build();
-        when(studentMapper.toResponse(student)).thenReturn(response);
-
-        studentService.updateStudent(10L, request);
-
-        // Derived rate = 10000 / 10 = 1000. Recalculated = 10 * 1000 / 5000 = 2.
-        assertThat(student.getLessonBalance()).isEqualTo(2);
-        verify(studentProfileRepository).save(student);
-    }
-
-    @Test
-    @DisplayName("updateStudent - recalculates past payments lessonsCount and balance on rate change")
-    void updateStudent_RecalculatesPastPaymentsOnRateChange() {
-        student.setHourlyRate(new java.math.BigDecimal("1000"));
-        student.setLessonBalance(11); // 10 + 2 - 1 = 11
-
-        org.akusher.crmfortutor.entity.Payment p1 = org.akusher.crmfortutor.entity.Payment.builder()
-                .id(1L)
-                .amount(new java.math.BigDecimal("10000"))
-                .lessonsCount(10)
-                .build();
-        org.akusher.crmfortutor.entity.Payment p2 = org.akusher.crmfortutor.entity.Payment.builder()
-                .id(2L)
-                .amount(new java.math.BigDecimal("10000"))
-                .lessonsCount(2)
-                .build();
-        when(paymentRepository.findByStudentId(10L)).thenReturn(java.util.List.of(p1, p2));
-        when(lessonRepository.countByStudentIdAndStatus(10L, org.akusher.crmfortutor.entity.LessonStatus.COMPLETED)).thenReturn(1L);
-
-        StudentUpdateRequest request = StudentUpdateRequest.builder()
-                .firstName("Mukhamadzhon")
-                .hourlyRate(new java.math.BigDecimal("5000"))
-                .build();
-
-        when(currentUserProvider.getCurrentTutorId()).thenReturn(tutorId);
-        when(studentProfileRepository.findByIdAndTutorId(10L, tutorId)).thenReturn(Optional.of(student));
-        when(studentProfileRepository.save(any(StudentProfile.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        StudentResponse response = StudentResponse.builder().id(10L).build();
-        when(studentMapper.toResponse(student)).thenReturn(response);
-
-        studentService.updateStudent(10L, request);
-
-        // Old payment 1: 10000 / 5000 = 2
-        // Payment 2: 10000 / 5000 = 2
-        // Total paid: 4 lessons. 1 completed -> balance 3
-        assertThat(p1.getLessonsCount()).isEqualTo(2);
-        assertThat(p2.getLessonsCount()).isEqualTo(2);
-        assertThat(student.getLessonBalance()).isEqualTo(3);
-        verify(paymentRepository).saveAll(java.util.List.of(p1, p2));
+        verify(studentMapper).updateEntityFromDto(request, student);
+        assertThat(student.getLessonBalance()).isEqualTo(expected);
         verify(studentProfileRepository).save(student);
     }
 }

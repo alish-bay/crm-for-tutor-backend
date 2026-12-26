@@ -3,10 +3,13 @@ package org.akusher.crmfortutor.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.akusher.crmfortutor.entity.Lesson;
-import org.akusher.crmfortutor.entity.StudentProfile;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.util.StringUtils;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
 @Slf4j
@@ -14,97 +17,49 @@ import java.time.format.DateTimeFormatter;
 @RequiredArgsConstructor
 public class NotificationService {
 
-    private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
+    private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
 
     private final TelegramService telegramService;
+    private final Clock lessonClock;
 
-    public boolean sendLessonCreateNotification(Lesson lesson) {
-        if (lesson == null) {
-            log.warn("Cannot send lesson creation notification: lesson is null");
-            return false;
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void sendLessonNotice(LessonNotice event) {
+        if (!event.start().isAfter(LocalDateTime.now(lessonClock))) {
+            return;
         }
-
-        StudentProfile student = lesson.getStudent();
-        if (student == null) {
-            log.warn("Cannot send lesson creation notification for lesson id {}: student is null", lesson.getId());
-            return false;
-        }
-
-        Long chatId = student.getTelegramChatId();
-        if (chatId != null) {
-            String time = lesson.getStartTime() != null ? lesson.getStartTime().format(TIME_FORMATTER) : "";
-            String date = lesson.getStartTime() != null ? lesson.getStartTime().format(DateTimeFormatter.ofPattern("dd.MM")) : "";
-
-            StringBuilder sb = new StringBuilder();
-            sb.append(String.format("📅 Тебе назначен новый урок на %s в %s!", date, time));
-
-            if (StringUtils.hasText(lesson.getTopic())) {
-                sb.append("\nТема: ").append(lesson.getTopic().trim());
+        String title = event.previousStart() == null
+                ? "📅 Назначен урок на " + DATE_TIME.format(event.start())
+                : "📅 Урок перенесён с " + DATE_TIME.format(event.previousStart())
+                  + " на " + DATE_TIME.format(event.start());
+        try {
+            if (!telegramService.sendMessage(event.chatId(), message(title, event.topic(), event.meetingUrl()))) {
+                log.warn("Could not deliver lesson update for lesson {}", event.lessonId());
             }
-            if (StringUtils.hasText(lesson.getMeetingUrl())) {
-                sb.append("\nСсылка на звонок: ").append(lesson.getMeetingUrl().trim());
-            }
-
-            boolean sent = telegramService.sendMessage(chatId, sb.toString());
-            if (sent) {
-                log.info("Sent lesson creation notification to student id {} (chatId {}) for lesson id {}",
-                        student.getId(), chatId, lesson.getId());
-            } else {
-                log.warn("Failed to send lesson creation notification to student id {} (chatId {}) for lesson id {}",
-                        student.getId(), chatId, lesson.getId());
-            }
-            return sent;
-        } else {
-            log.info("Student id {} has no telegramChatId, creation notification skipped for lesson id {}",
-                    student.getId(), lesson.getId());
-            return false;
+        } catch (RuntimeException e) {
+            // The schedule has already been committed. Do not make clients repeat the change.
+            log.warn("Lesson update failed for lesson {} ({})", event.lessonId(), e.getClass().getSimpleName());
         }
     }
 
     public boolean sendLessonReminder(Lesson lesson) {
-        if (lesson == null) {
-            log.warn("Cannot send lesson reminder: lesson is null");
+        if (lesson == null || lesson.getStudent() == null || lesson.getStartTime() == null
+                || lesson.getStudent().getTelegramChatId() == null) {
             return false;
         }
-
-        StudentProfile student = lesson.getStudent();
-        if (student == null) {
-            log.warn("Cannot send lesson reminder for lesson id {}: student is null", lesson.getId());
-            return false;
-        }
-
-        String time = lesson.getStartTime() != null ? lesson.getStartTime().format(TIME_FORMATTER) : "";
-        String message = buildReminderMessage(lesson, time);
-
-        Long chatId = student.getTelegramChatId();
-        if (chatId != null) {
-            boolean sent = telegramService.sendMessage(chatId, message);
-            if (sent) {
-                log.info("Sent lesson reminder to student id {} (chatId {}) for lesson id {}",
-                        student.getId(), chatId, lesson.getId());
-            } else {
-                log.warn("Failed to send lesson reminder to student id {} (chatId {}) for lesson id {}",
-                        student.getId(), chatId, lesson.getId());
-            }
-            return sent;
-        } else {
-            log.info("Student id {} has no telegramChatId, reminder skipped for lesson id {}",
-                    student.getId(), lesson.getId());
-            return false;
-        }
+        // An explicit date is unambiguous even when a retry runs after midnight.
+        String title = "Напоминание об уроке " + DATE_TIME.format(lesson.getStartTime());
+        return telegramService.sendMessage(lesson.getStudent().getTelegramChatId(),
+                message(title, lesson.getTopic(), lesson.getMeetingUrl()));
     }
 
-    private String buildReminderMessage(Lesson lesson, String time) {
-        StringBuilder sb = new StringBuilder();
-        if (StringUtils.hasText(lesson.getTopic())) {
-            sb.append(String.format("Завтра в %s у тебя урок по теме %s", time, lesson.getTopic().trim()));
-        } else {
-            sb.append(String.format("Завтра в %s у тебя урок", time));
+    private String message(String title, String topic, String meetingUrl) {
+        StringBuilder text = new StringBuilder(title);
+        if (StringUtils.hasText(topic)) {
+            text.append("\nТема: ").append(topic.trim());
         }
-
-        if (StringUtils.hasText(lesson.getMeetingUrl())) {
-            sb.append("\nСсылка на звонок: ").append(lesson.getMeetingUrl().trim());
+        if (StringUtils.hasText(meetingUrl)) {
+            text.append("\nСсылка на звонок: ").append(meetingUrl.trim());
         }
-        return sb.toString();
+        return text.toString();
     }
 }

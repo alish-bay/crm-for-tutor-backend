@@ -27,6 +27,9 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import org.springframework.context.ApplicationEventPublisher;
+
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -58,7 +61,7 @@ class LessonServiceTest {
     @Mock
     private FileStorageService fileStorageService;
     @Mock
-    private NotificationService notificationService;
+    private ApplicationEventPublisher events;
 
     @InjectMocks
     private LessonService lessonService;
@@ -186,6 +189,9 @@ class LessonServiceTest {
     @Test
     @DisplayName("updateLesson - success")
     void updateLesson_Success() {
+        student.setTelegramChatId(42L);
+        LocalDateTime previous = lesson.getStartTime();
+        lesson.setReminderSentAt(Instant.EPOCH);
         when(currentUserProvider.getCurrentTutorId()).thenReturn(tutorId);
         when(lessonRepository.findByIdAndTutorId(10L, tutorId)).thenReturn(Optional.of(lesson));
         LocalDateTime newStart = LocalDateTime.of(2026, 9, 21, 14, 0);
@@ -217,6 +223,40 @@ class LessonServiceTest {
         assertThat(lesson.getTopic()).isEqualTo("Geometry");
         assertThat(lesson.getMeetingUrl()).isEqualTo("https://zoom.us/j/123");
         verify(lessonRepository).save(lesson);
+        assertThat(lesson.getReminderSentAt()).isNull();
+        assertThat(student.getLessonBalance()).isEqualTo(5);
+        verify(events).publishEvent(new LessonNotice(10L, 42L, previous, newStart,
+                "Geometry", "https://zoom.us/j/123"));
+    }
+
+    @Test
+    void changingTopicOrEndTimeDoesNotRepeatReminder() {
+        student.setTelegramChatId(42L);
+        lesson.setReminderSentAt(Instant.EPOCH);
+        when(currentUserProvider.getCurrentTutorId()).thenReturn(tutorId);
+        when(lessonRepository.findByIdAndTutorId(10L, tutorId)).thenReturn(Optional.of(lesson));
+        when(lessonRepository.save(lesson)).thenReturn(lesson);
+
+        lessonService.updateLesson(10L, LessonUpdateRequest.builder()
+                .startTime(lesson.getStartTime()).endTime(lesson.getEndTime().plusMinutes(15))
+                .topic("New topic").build());
+
+        assertThat(lesson.getReminderSentAt()).isEqualTo(Instant.EPOCH);
+        verify(events, never()).publishEvent(any(LessonNotice.class));
+    }
+
+    @Test
+    void movingCancelledLessonDoesNotAnnounceItAsScheduled() {
+        student.setTelegramChatId(42L);
+        lesson.setStatus(LessonStatus.CANCELLED_BY_TUTOR);
+        when(currentUserProvider.getCurrentTutorId()).thenReturn(tutorId);
+        when(lessonRepository.findByIdAndTutorId(10L, tutorId)).thenReturn(Optional.of(lesson));
+        when(lessonRepository.save(lesson)).thenReturn(lesson);
+
+        lessonService.updateLesson(10L, LessonUpdateRequest.builder()
+                .startTime(lesson.getStartTime().plusDays(1)).endTime(lesson.getEndTime().plusDays(1)).build());
+
+        verify(events, never()).publishEvent(any(LessonNotice.class));
     }
 
     @Test

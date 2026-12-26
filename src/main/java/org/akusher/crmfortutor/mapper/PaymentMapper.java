@@ -19,6 +19,7 @@ public interface PaymentMapper {
     List<PaymentResponse> toResponseList(List<Payment> entities);
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "rowVersion", ignore = true)
     @Mapping(target = "student", ignore = true)
     void updateEntityFromDto(PaymentUpdateRequest request, @MappingTarget Payment entity);
 }

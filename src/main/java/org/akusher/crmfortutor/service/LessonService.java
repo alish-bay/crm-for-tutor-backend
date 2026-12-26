@@ -21,6 +21,7 @@ import org.akusher.crmfortutor.repository.LessonRepository;
 import org.akusher.crmfortutor.repository.StudentProfileRepository;
 import org.akusher.crmfortutor.repository.UserRepository;
 import org.akusher.crmfortutor.security.CurrentUserProvider;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,7 +42,7 @@ public class LessonService {
     private final HomeworkRepository homeworkRepository;
     private final AttachmentRepository attachmentRepository;
     private final FileStorageService fileStorageService;
-    private final NotificationService notificationService;
+    private final ApplicationEventPublisher events;
 
     @Transactional(readOnly = true)
     public List<LessonResponse> getLessons(LocalDateTime from, LocalDateTime to) {
@@ -115,11 +116,7 @@ public class LessonService {
                     .build();
 
             Lesson saved = lessonRepository.save(lesson);
-            try {
-                notificationService.sendLessonCreateNotification(saved);
-            } catch (Exception e) {
-                log.warn("Failed to send lesson creation notification: {}", e.getMessage());
-            }
+            publishLessonNotice(saved, null);
             return List.of(lessonMapper.toResponse(saved));
         }
 
@@ -153,13 +150,7 @@ public class LessonService {
             }
 
             List<Lesson> savedLessons = lessonRepository.saveAll(lessonsToSave);
-            for (Lesson sl : savedLessons) {
-                try {
-                    notificationService.sendLessonCreateNotification(sl);
-                } catch (Exception e) {
-                    log.warn("Failed to send lesson creation notification: {}", e.getMessage());
-                }
-            }
+            savedLessons.forEach(saved -> publishLessonNotice(saved, null));
             return lessonMapper.toResponseList(savedLessons);
         }
 
@@ -181,6 +172,12 @@ public class LessonService {
             throw new BadRequestException("На это время у ученика уже запланирован урок");
         }
 
+        LocalDateTime previousStart = lesson.getStartTime();
+        boolean moved = !previousStart.equals(request.getStartTime());
+        if (moved) {
+            // The delivery marker belongs to a particular start time, not the lesson ID.
+            lesson.setReminderSentAt(null);
+        }
         lesson.setStartTime(request.getStartTime());
         lesson.setEndTime(request.getEndTime());
         lesson.setTopic(request.getTopic());
@@ -190,6 +187,9 @@ public class LessonService {
         }
 
         Lesson updated = lessonRepository.save(lesson);
+        if (moved && updated.getStatus() == LessonStatus.SCHEDULED) {
+            publishLessonNotice(updated, previousStart);
+        }
         return lessonMapper.toResponse(updated);
     }
 
@@ -242,6 +242,14 @@ public class LessonService {
         lessonRepository.delete(lesson);
         lessonRepository.flush();
         log.info("Deleted lesson {} and {} associated homework by tutor {}", id, homeworkList.size(), tutorId);
+    }
+
+    private void publishLessonNotice(Lesson lesson, LocalDateTime previousStart) {
+        Long chatId = lesson.getStudent().getTelegramChatId();
+        if (chatId != null) {
+            events.publishEvent(new LessonNotice(lesson.getId(), chatId, previousStart,
+                    lesson.getStartTime(), lesson.getTopic(), lesson.getMeetingUrl()));
+        }
     }
 
     private void adjustBalanceOnStatusChange(LessonStatus oldStatus, LessonStatus newStatus, StudentProfile student) {

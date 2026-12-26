@@ -1,8 +1,9 @@
 package org.akusher.crmfortutor.repository;
 
+import jakarta.persistence.LockModeType;
 import org.akusher.crmfortutor.entity.Lesson;
-import org.akusher.crmfortutor.entity.LessonStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -20,8 +21,6 @@ import java.util.ArrayList;
 public interface LessonRepository extends JpaRepository<Lesson, Long>, JpaSpecificationExecutor<Lesson> {
 
     Optional<Lesson> findByIdAndTutorId(Long id, Long tutorId);
-
-    long countByStudentIdAndStatus(Long studentId, LessonStatus status);
 
     default List<Lesson> findByTutorIdAndFilters(Long tutorId, Long studentId, LocalDateTime from, LocalDateTime to) {
         Specification<Lesson> spec = (root, query, cb) -> {
@@ -83,18 +82,20 @@ public interface LessonRepository extends JpaRepository<Lesson, Long>, JpaSpecif
             @Param("to") LocalDateTime to);
 
     @Query("""
-        SELECT l FROM Lesson l
-        JOIN FETCH l.student s
-        WHERE l.status = :status
+        SELECT l.id FROM Lesson l
+        WHERE l.status = org.akusher.crmfortutor.entity.LessonStatus.SCHEDULED
+          AND l.student.telegramChatId IS NOT NULL
+          AND l.student.status = org.akusher.crmfortutor.entity.StudentStatus.ACTIVE
           AND l.reminderSentAt IS NULL
-          AND l.startTime >= :windowStart
-          AND l.startTime <= :windowEnd
+          AND l.startTime BETWEEN :windowStart AND :windowEnd
         ORDER BY l.startTime ASC
     """)
-    List<Lesson> findScheduledLessonsForReminder(
-            @Param("status") LessonStatus status,
-            @Param("windowStart") LocalDateTime windowStart,
-            @Param("windowEnd") LocalDateTime windowEnd);
+    List<Long> findReminderCandidates(@Param("windowStart") LocalDateTime windowStart,
+                                      @Param("windowEnd") LocalDateTime windowEnd);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select l from Lesson l where l.id = :id")
+    Optional<Lesson> lockForReminder(@Param("id") Long id);
 
     @Query("""
         SELECT COUNT(l) > 0 FROM Lesson l

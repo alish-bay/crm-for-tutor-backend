@@ -9,11 +9,14 @@ import org.akusher.crmfortutor.entity.StudentProfile;
 import org.akusher.crmfortutor.repository.StudentProfileRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -32,7 +35,11 @@ public class TelegramService {
             @Autowired(required = false) RestClient.Builder restClientBuilder) {
         this.studentProfileRepository = studentProfileRepository;
         this.telegramProperties = telegramProperties;
-        this.restClient = restClientBuilder != null ? restClientBuilder.build() : RestClient.create();
+        HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(http);
+        factory.setReadTimeout(Duration.ofSeconds(5));
+        this.restClient = (restClientBuilder != null ? restClientBuilder : RestClient.builder())
+                .requestFactory(factory).build();
     }
 
     public TelegramService(
@@ -46,7 +53,7 @@ public class TelegramService {
 
     public boolean sendMessage(Long chatId, String text) {
         if (chatId == null || !StringUtils.hasText(telegramProperties.getBotToken())) {
-            log.warn("Telegram bot token is not configured or chatId is null. Skipping sendMessage to chatId: {}", chatId);
+            log.warn("Telegram bot or recipient is not configured. Skipping notification.");
             return false;
         }
 
@@ -66,10 +73,10 @@ public class TelegramService {
                     .body(request)
                     .retrieve()
                     .toBodilessEntity();
-            log.info("Sent Telegram message to chatId: {}", chatId);
             return true;
         } catch (Exception e) {
-            log.error("Failed to send Telegram message to chatId {}: {}", chatId, e.getMessage(), e);
+            // The request URL contains the bot token.
+            log.warn("Telegram delivery failed ({})", e.getClass().getSimpleName());
             return false;
         }
     }
@@ -86,6 +93,10 @@ public class TelegramService {
         }
 
         Long chatId = message.getChat().getId();
+        // A group must never receive a student's lesson details or meeting links.
+        if (chatId == null || chatId <= 0 || !"private".equals(message.getChat().getType())) {
+            return false;
+        }
         String rawText = message.getText().trim();
         String code = extractCode(rawText);
 

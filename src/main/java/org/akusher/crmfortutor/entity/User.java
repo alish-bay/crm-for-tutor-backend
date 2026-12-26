@@ -40,6 +40,10 @@ public class User {
     @Column(nullable = false, length = 32)
     private Role role;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "signup_plan", length = 24, updatable = false)
+    private SignupPlan signupPlan;
+
     @Column(name = "first_name", length = 100)
     private String firstName;
 

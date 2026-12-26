@@ -39,6 +39,7 @@ jwt:
 telegram:
   bot-token: test-bot-token
   bot-username: test_bot
+  webhook-secret-token: test-only-webhook
   api-url: https://api.telegram.org
 
 reminders:

@@ -101,9 +101,14 @@ class MethodSecurityIntegrationTest {
     }
 
     @Test
-    @DisplayName("Unauthenticated user can access webhook POST /api/v1/telegram/webhook (200 OK)")
-    void anonymousCanAccessTelegramWebhook() throws Exception {
+    @DisplayName("Telegram webhook uses a dedicated secret instead of the tutor JWT")
+    void telegramCanAccessWebhookWithSecretOnly() throws Exception {
         mockMvc.perform(post("/api/v1/telegram/webhook")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/telegram/webhook")
+                        .header("X-Telegram-Bot-Api-Secret-Token", "test-only-webhook")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isOk());

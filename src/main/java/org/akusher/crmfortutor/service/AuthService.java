@@ -53,6 +53,7 @@ public class AuthService {
                 .email(email)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .role(Role.ROLE_TUTOR)
+                .signupPlan(request.getSignupPlan())
                 .createdAt(Instant.now())
                 .build();
 

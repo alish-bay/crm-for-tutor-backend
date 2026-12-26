@@ -32,7 +32,7 @@ public class TelegramWebhookController {
     @PostConstruct
     public void init() {
         if (!StringUtils.hasText(telegramProperties.getWebhookSecretToken())) {
-            log.warn("Telegram webhook secret token is not configured. Webhook endpoint is currently not protected!");
+            log.warn("Telegram webhook is disabled until TELEGRAM_WEBHOOK_SECRET is configured.");
         }
     }
 
@@ -42,13 +42,13 @@ public class TelegramWebhookController {
             @RequestBody(required = false) TelegramUpdate update) {
 
         String expectedSecret = telegramProperties.getWebhookSecretToken();
-        if (StringUtils.hasText(expectedSecret)) {
-            if (secretToken == null || !MessageDigest.isEqual(
-                    secretToken.getBytes(StandardCharsets.UTF_8),
-                    expectedSecret.getBytes(StandardCharsets.UTF_8))) {
-                log.warn("Unauthorized Telegram webhook request: secret token mismatch or missing");
-                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-            }
+        if (!StringUtils.hasText(expectedSecret)) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+        }
+        if (secretToken == null || !MessageDigest.isEqual(
+                secretToken.getBytes(StandardCharsets.UTF_8),
+                expectedSecret.getBytes(StandardCharsets.UTF_8))) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
 
         if (update != null) {

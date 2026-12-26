@@ -113,8 +113,8 @@ class TelegramWebhookControllerTest {
     }
 
     @Test
-    @DisplayName("POST /api/v1/telegram/webhook - 200 OK when secret token is not configured")
-    void handleWebhook_SecretTokenNotConfigured_AllowsRequest() throws Exception {
+    @DisplayName("POST /api/v1/telegram/webhook - 503 when webhook is disabled")
+    void handleWebhook_SecretTokenNotConfigured_RejectsRequest() throws Exception {
         when(telegramProperties.getWebhookSecretToken()).thenReturn("");
 
         TelegramUpdate update = TelegramUpdate.builder()
@@ -129,9 +129,9 @@ class TelegramWebhookControllerTest {
         mockMvc.perform(post("/api/v1/telegram/webhook")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(update)))
-                .andExpect(status().isOk());
+                .andExpect(status().isServiceUnavailable());
 
-        verify(telegramService).processUpdate(any(TelegramUpdate.class));
+        verify(telegramService, never()).processUpdate(any());
     }
 
     @Test

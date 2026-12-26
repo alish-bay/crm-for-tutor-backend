@@ -10,7 +10,7 @@ services:
     # Порт БД проброшен для локальной разработки и прямого подключения из IDE/DBeaver.
     # ВНИМАНИЕ: На реальном продакшене публиковать порт БД наружу не стоит (закомментируйте секцию ports).
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -46,6 +46,7 @@ services:
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
       TELEGRAM_API_URL: ${TELEGRAM_API_URL:-https://api.telegram.org}
       TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      LESSONS_ZONE: ${LESSONS_ZONE:-Asia/Almaty}
       REMINDERS_INTERVAL_MINUTES: ${REMINDERS_INTERVAL_MINUTES:-30}
       REMINDERS_CRON: ${REMINDERS_CRON:-0 */30 * * * *}
     volumes:

@@ -49,6 +49,7 @@ public interface StudentMapper {
     }
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "rowVersion", ignore = true)
     @Mapping(target = "user", ignore = true)
     @Mapping(target = "tutor", ignore = true)
     @Mapping(target = "status", constant = "ACTIVE")
@@ -60,6 +61,7 @@ public interface StudentMapper {
     StudentProfile toEntity(StudentCreateRequest request);
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "rowVersion", ignore = true)
     @Mapping(target = "user", ignore = true)
     @Mapping(target = "tutor", ignore = true)
     @Mapping(target = "lessonBalance", ignore = true)

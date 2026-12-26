@@ -84,6 +84,9 @@ class StudentSelfServiceTest {
     @Mock
     private TelegramService telegramService;
 
+    @org.mockito.Spy
+    private java.time.Clock lessonClock = java.time.Clock.systemDefaultZone();
+
     @InjectMocks
     private StudentSelfService studentSelfService;
 
